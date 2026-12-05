@@ -8,15 +8,15 @@ The project explores a U-Net image-restoration backbone with CBAM (Channel Atten
 
 ## Project status
 
-The NH-HAZE paired-image loader and the U-Net + CBAM model components are implemented. The physical-prior module, integrated model, training, evaluation, and command-line inference will be added incrementally.
+The NH-HAZE paired-image loader, U-Net + CBAM architecture, and atmospheric-scattering parameter-estimation module are implemented. Full model integration, training, evaluation, and command-line inference are still planned.
 
 ## Implementation checklist
 
 - [x] NH-HAZE paired-image dataset loader and preprocessing
 - [x] U-Net backbone
 - [x] CBAM channel and spatial attention
-- [ ] Atmospheric scattering physical prior
-- [ ] Integrated dehazing model
+- [x] Atmospheric scattering physical-prior module
+- [ ] Integrated dehazing model and residual refinement
 - [ ] Reconstruction and physical-consistency losses
 - [ ] Training and validation pipeline
 - [ ] PSNR and SSIM evaluation
@@ -66,34 +66,46 @@ print(hazy_batch.shape, clear_batch.shape)
 
 Training batches contain paired RGB tensors in the range [0, 1]. Validation and test loaders return full-resolution pairs with batch size 1.
 
-## Model: U-Net + CBAM
+## Model components
 
-The current model implementation is located in:
+### U-Net + CBAM
 
 - `models/cbam.py`: Channel Attention, Spatial Attention, and the combined CBAM module.
 - `models/unet.py`: Four-level U-Net with CBAM applied to encoder, bottleneck, and decoder feature maps.
 
-The U-Net exposes:
-- `forward_features(x)`: final decoder feature map, for reuse by the integrated physical-prior model.
-- `forward(x)`: RGB reconstruction in the [0, 1] range.
+The U-Net exposes `forward_features(x)` to provide its final decoder feature map for the physical-prior module, and `forward(x)` to return a baseline RGB reconstruction in [0, 1].
 
-### Model smoke test
+### Atmospheric scattering physical prior
+
+- `models/physical_prior.py`: Predicts a spatial transmission map and a global RGB atmospheric-light estimate from U-Net features.
+- The predicted parameters are used in the inverse atmospheric scattering equation:
+
+```text
+J(x) = (I(x) - A * (1 - t(x))) / max(t(x), t_min)
+```
+
+- `atmospheric_scattering_forward()` implements the forward model for a future physical-consistency loss.
+- `inverse_atmospheric_scattering()` reconstructs an initial clear-image estimate.
+
+These parameter estimates are trainable predictions. They should not be interpreted as accurate atmospheric measurements before training and evaluation.
+
+### Physical-prior smoke test
 
 Run from the repository root after pulling the latest changes:
 
 ```powershell
-python -c "import torch; from models import UNetCBAM; model = UNetCBAM(); x = torch.rand(1, 3, 256, 256); y = model(x); print('Input:', x.shape); print('Output:', y.shape); print('Output range:', y.min().item(), y.max().item()); print('Feature map:', model.forward_features(x).shape)"
+python -c "import torch; from models import UNetCBAM, AtmosphericScatteringPhysicalPrior; x = torch.rand(1, 3, 256, 256); backbone = UNetCBAM(); features = backbone.forward_features(x); prior = AtmosphericScatteringPhysicalPrior(feature_channels=backbone.feature_channels); result = prior(features, x); print('Physical image:', result['physical_image'].shape); print('Transmission:', result['transmission'].shape); print('Atmospheric light:', result['atmospheric_light'].shape)"
 ```
 
 Expected shapes:
 
 ```text
-Input:       torch.Size([1, 3, 256, 256])
-Output:      torch.Size([1, 3, 256, 256])
-Feature map: torch.Size([1, 32, 256, 256])
+Physical image:    torch.Size([1, 3, 256, 256])
+Transmission:      torch.Size([1, 1, 256, 256])
+Atmospheric light: torch.Size([1, 3, 1, 1])
 ```
 
-The exact output values depend on the model's random initial weights. This smoke test verifies tensor dimensions and the forward pass; it does not measure dehazing quality.
+This smoke test checks tensor dimensions and the forward pass only. It does not measure dehazing quality.
 
 ## Environment
 
@@ -141,6 +153,7 @@ De-Haze/
 ├── models/
 │   ├── cbam.py
 │   ├── unet.py
+│   ├── physical_prior.py
 │   └── dehazing_model.py  # planned
 ├── utils/
 │   ├── dataset_loader.py
@@ -150,7 +163,7 @@ De-Haze/
 ├── outputs/                # Inference outputs; ignored by Git
 ├── train.py                # planned
 ├── evaluate.py             # planned
-├── inference.py            # planned
+├── inference.py             # planned
 ├── config.py
 └── requirements.txt
 ```
