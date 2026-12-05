@@ -8,7 +8,7 @@ The project explores a U-Net image-restoration backbone with CBAM (Channel Atten
 
 ## Project status
 
-The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scattering physical prior, integrated dehazing model, loss functions, image metrics, tiled validation, and initial training pipeline are implemented. The initial training pipeline and command-line inference are implemented. Training experiments still need to be run for enough epochs and their results inspected.
+The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scattering physical prior, integrated dehazing model, loss functions, image metrics, tiled validation, and initial training pipeline are implemented. The initial training pipeline and command-line inference are implemented. The initial 50-epoch experiment has been completed. Held-out test-set evaluation should be run before drawing conclusions about dehazing performance.
 
 ## Implementation checklist
 
@@ -20,7 +20,7 @@ The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scatteri
 - [x] Reconstruction and physical-consistency losses
 - [x] Training and validation pipeline
 - [x] PSNR and SSIM evaluation
-- [ ] Train and inspect actual experimental results
+- [x] Initial 50-epoch training run completed; test-set evaluation pending
 - [x] Command-line image inference
 
 ## Dataset
@@ -146,6 +146,27 @@ python train.py --batch-size 2
 ```
 
 If the dataset, loss, or training process reports an error, stop and inspect it before treating the experiment as successful.
+
+## Held-out test evaluation
+
+After training, evaluate the best validation checkpoint on the held-out test split:
+
+```powershell
+python evaluate.py --device auto
+```
+
+The script recreates the same deterministic image-level split used during training. It reports per-image and mean PSNR/SSIM for both the original hazy inputs and dehazed predictions, including metric deltas. It also saves dehazed images and side-by-side comparison triptychs (hazy | prediction | ground truth).
+
+Default outputs:
+
+```text
+outputs/test_predictions/
+├── test_metrics.csv
+├── dehazed/
+└── comparisons/
+```
+
+Do not tune hyperparameters using the test results. Use validation results for model selection, and reserve the test split for final reporting.
 
 ## Command-line inference
 
