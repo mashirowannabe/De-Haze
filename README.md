@@ -8,7 +8,7 @@ The project explores a U-Net image-restoration backbone with CBAM (Channel Atten
 
 ## Project status
 
-The NH-HAZE paired-image loader, U-Net + CBAM architecture, and atmospheric-scattering parameter-estimation module are implemented. Full model integration, training, evaluation, and command-line inference are still planned.
+The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scattering parameter estimator, and integrated Dual-Attention U-Net model are implemented. Training, evaluation, and command-line inference are still planned.
 
 ## Implementation checklist
 
@@ -16,7 +16,7 @@ The NH-HAZE paired-image loader, U-Net + CBAM architecture, and atmospheric-scat
 - [x] U-Net backbone
 - [x] CBAM channel and spatial attention
 - [x] Atmospheric scattering physical-prior module
-- [ ] Integrated dehazing model and residual refinement
+- [x] Integrated dehazing model and residual refinement
 - [ ] Reconstruction and physical-consistency losses
 - [ ] Training and validation pipeline
 - [ ] PSNR and SSIM evaluation
@@ -73,7 +73,7 @@ Training batches contain paired RGB tensors in the range [0, 1]. Validation and 
 - `models/cbam.py`: Channel Attention, Spatial Attention, and the combined CBAM module.
 - `models/unet.py`: Four-level U-Net with CBAM applied to encoder, bottleneck, and decoder feature maps.
 
-The U-Net exposes `forward_features(x)` to provide its final decoder feature map for the physical-prior module, and `forward(x)` to return a baseline RGB reconstruction in [0, 1].
+The U-Net exposes `forward_features(x)` to provide its final decoder feature map for the physical-prior module.
 
 ### Atmospheric scattering physical prior
 
@@ -84,25 +84,29 @@ The U-Net exposes `forward_features(x)` to provide its final decoder feature map
 J(x) = (I(x) - A * (1 - t(x))) / max(t(x), t_min)
 ```
 
-- `atmospheric_scattering_forward()` implements the forward model for a future physical-consistency loss.
-- `inverse_atmospheric_scattering()` reconstructs an initial clear-image estimate.
+The module also implements the forward atmospheric scattering equation for a future physical-consistency loss. These parameters are trainable estimates, not accurate atmospheric measurements before model training and evaluation.
 
-These parameter estimates are trainable predictions. They should not be interpreted as accurate atmospheric measurements before training and evaluation.
+### Integrated model
 
-### Physical-prior smoke test
+- `models/dehazing_model.py`: Combines U-Net feature extraction, CBAM, atmospheric-scattering reconstruction, and a residual refinement head.
+- The refinement head receives U-Net features, the original hazy input, and the initial physical reconstruction. It predicts a residual correction.
+- The model returns a dictionary containing `dehazed_image`, `physical_image`, `residual`, `transmission`, and `atmospheric_light`.
+
+### Integrated-model smoke test
 
 Run from the repository root after pulling the latest changes:
 
 ```powershell
-python -c "import torch; from models import UNetCBAM, AtmosphericScatteringPhysicalPrior; x = torch.rand(1, 3, 256, 256); backbone = UNetCBAM(); features = backbone.forward_features(x); prior = AtmosphericScatteringPhysicalPrior(feature_channels=backbone.feature_channels); result = prior(features, x); print('Physical image:', result['physical_image'].shape); print('Transmission:', result['transmission'].shape); print('Atmospheric light:', result['atmospheric_light'].shape)"
+python -c "import torch; from models import DualAttentionUNet; model = DualAttentionUNet(); x = torch.rand(1, 3, 256, 256); result = model(x); print('Dehazed:', result['dehazed_image'].shape); print('Physical:', result['physical_image'].shape); print('Transmission:', result['transmission'].shape); print('Atmospheric light:', result['atmospheric_light'].shape)"
 ```
 
 Expected shapes:
 
 ```text
-Physical image:    torch.Size([1, 3, 256, 256])
-Transmission:      torch.Size([1, 1, 256, 256])
-Atmospheric light: torch.Size([1, 3, 1, 1])
+Dehazed:            torch.Size([1, 3, 256, 256])
+Physical:           torch.Size([1, 3, 256, 256])
+Transmission:       torch.Size([1, 1, 256, 256])
+Atmospheric light:  torch.Size([1, 3, 1, 1])
 ```
 
 This smoke test checks tensor dimensions and the forward pass only. It does not measure dehazing quality.
@@ -154,7 +158,7 @@ De-Haze/
 │   ├── cbam.py
 │   ├── unet.py
 │   ├── physical_prior.py
-│   └── dehazing_model.py  # planned
+│   └── dehazing_model.py
 ├── utils/
 │   ├── dataset_loader.py
 │   ├── losses.py           # planned
