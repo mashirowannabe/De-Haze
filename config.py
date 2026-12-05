@@ -1,13 +1,10 @@
-"""Central configuration for the dehazing prototype.
-
-Dataset paths and experiment settings will be finalized alongside the
-dataset loader and training implementation.
-"""
+"""Central configuration for the dehazing prototype."""
 
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DATASET_ROOT = PROJECT_ROOT / "dataset"
+NH_HAZE_DIR = DATASET_ROOT / "NH-HAZE"
 CHECKPOINT_DIR = PROJECT_ROOT / "checkpoints"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
