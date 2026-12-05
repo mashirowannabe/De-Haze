@@ -192,6 +192,18 @@ outputs/test_predictions/
 
 Do not tune hyperparameters using the test results. Use validation results for model selection, and reserve the test split for final reporting.
 
+## Residual-strength sweep
+
+To compare the physical reconstruction and different residual contributions without retraining, run:
+
+```powershell
+python residual_sweep.py --input dataset/NH-HAZE/02_hazy.png --checkpoint checkpoints/experiment_02/best_model.pth --output-dir outputs/experiment_02/residual_sweep --device cuda
+```
+
+The default scales are 0%, 25%, 50%, 75%, and 100%. The script performs one tiled model pass, blends each scaled output, and saves individual PNGs plus a contact sheet. A scale of 0% uses only the physical reconstruction; 100% matches the model's normal residual contribution.
+
+This is an inference-time diagnostic, not a retrained model or a new performance result. Choose any preferred scale using validation images only; keep the held-out test split for final evaluation.
+
 ## Intermediate-output diagnostics
 
 To inspect where visual artifacts enter the model, run:
