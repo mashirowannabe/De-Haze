@@ -26,6 +26,7 @@ from config import (
     MIN_TRANSMISSION,
     PHYSICAL_LOSS_WEIGHT,
     TRANSMISSION_TV_WEIGHT,
+    GRADIENT_LOSS_WEIGHT,
     TILE_SIZE,
     TILE_OVERLAP,
 )
@@ -46,6 +47,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE)
     parser.add_argument("--physical-weight", type=float, default=PHYSICAL_LOSS_WEIGHT)
     parser.add_argument("--tv-weight", type=float, default=TRANSMISSION_TV_WEIGHT)
+    parser.add_argument("--gradient-weight", type=float, default=GRADIENT_LOSS_WEIGHT)
+    parser.add_argument(
+        "--experiment-name",
+        type=str,
+        default=None,
+        help="Optional name for separate checkpoint and output folders; preserves existing runs.",
+    )
     parser.add_argument("--base-channels", type=int, default=BASE_CHANNELS)
     parser.add_argument("--tile-size", type=int, default=TILE_SIZE)
     parser.add_argument("--tile-overlap", type=int, default=TILE_OVERLAP)
@@ -133,6 +141,14 @@ def train() -> None:
         raise ValueError("--batch-size must be positive and --patch-size >= 16.")
     if args.learning_rate <= 0:
         raise ValueError("--learning-rate must be greater than zero.")
+    if args.gradient_weight < 0:
+        raise ValueError("--gradient-weight must be non-negative.")
+    if args.physical_weight < 0 or args.tv_weight < 0:
+        raise ValueError("Loss weights must be non-negative.")
+    if args.experiment_name is not None:
+        experiment_name = args.experiment_name.strip()
+        if not experiment_name or Path(experiment_name).name != experiment_name or experiment_name in {".", ".."}:
+            raise ValueError("--experiment-name must be a simple folder name.")
     if args.num_workers < 0:
         raise ValueError("--num-workers cannot be negative.")
     if args.tile_size < 16:
@@ -168,11 +184,17 @@ def train() -> None:
         patience=5,
     )
 
-    CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    history_path = OUTPUT_DIR / "training_history.csv"
-    best_checkpoint_path = CHECKPOINT_DIR / "best_model.pth"
-    last_checkpoint_path = CHECKPOINT_DIR / "last_checkpoint.pth"
+    run_checkpoint_dir = CHECKPOINT_DIR
+    run_output_dir = OUTPUT_DIR
+    if args.experiment_name is not None:
+        run_checkpoint_dir = CHECKPOINT_DIR / experiment_name
+        run_output_dir = OUTPUT_DIR / experiment_name
+
+    run_checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    run_output_dir.mkdir(parents=True, exist_ok=True)
+    history_path = run_output_dir / "training_history.csv"
+    best_checkpoint_path = run_checkpoint_dir / "best_model.pth"
+    last_checkpoint_path = run_checkpoint_dir / "last_checkpoint.pth"
 
     best_val_psnr = float("-inf")
 
@@ -185,6 +207,7 @@ def train() -> None:
                 "train_reconstruction_loss",
                 "train_physical_loss",
                 "train_transmission_tv",
+                "train_gradient_loss",
                 "val_psnr",
                 "val_ssim",
                 "learning_rate",
@@ -199,6 +222,7 @@ def train() -> None:
                 "reconstruction": 0.0,
                 "physical_consistency": 0.0,
                 "transmission_tv": 0.0,
+                "gradient_consistency": 0.0,
             }
 
             progress = tqdm(
@@ -220,6 +244,7 @@ def train() -> None:
                     clear_image=clear_image,
                     physical_weight=args.physical_weight,
                     transmission_tv_weight=args.tv_weight,
+                    gradient_weight=args.gradient_weight,
                 )
 
                 if not torch.isfinite(losses["total"]):
@@ -238,6 +263,7 @@ def train() -> None:
                     loss=f"{losses['total'].item():.4f}",
                     rec=f"{losses['reconstruction'].item():.4f}",
                     phy=f"{losses['physical_consistency'].item():.4f}",
+                    grad=f"{losses['gradient_consistency'].item():.4f}",
                 )
 
             number_of_batches = len(train_loader)
@@ -275,6 +301,7 @@ def train() -> None:
                     "train_reconstruction_loss": averages["reconstruction"],
                     "train_physical_loss": averages["physical_consistency"],
                     "train_transmission_tv": averages["transmission_tv"],
+                    "train_gradient_loss": averages["gradient_consistency"],
                     "val_psnr": val_psnr,
                     "val_ssim": val_ssim,
                     "learning_rate": current_lr,
