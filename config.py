@@ -20,6 +20,7 @@ RANDOM_SEED = 42
 MIN_TRANSMISSION = 0.05
 PHYSICAL_LOSS_WEIGHT = 0.1
 TRANSMISSION_TV_WEIGHT = 0.01
+GRADIENT_LOSS_WEIGHT = 0.1
 
 # Tile-based validation/inference settings for large source images.
 TILE_SIZE = 256
