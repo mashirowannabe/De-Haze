@@ -1,0 +1,10 @@
+# Install a PyTorch build appropriate for your OS and CUDA version:
+# https://pytorch.org/get-started/locally/
+torch
+torchvision
+
+numpy
+Pillow
+matplotlib
+tqdm
+scikit-image
