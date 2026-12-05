@@ -116,15 +116,39 @@ Training objective:
 L_total = L_reconstruction
         + lambda_physical * L_physical_consistency
         + lambda_tv * L_transmission_TV
+        + lambda_gradient * L_gradient
 ```
 
 - Reconstruction loss: L1 difference between the predicted dehazed image and the clear ground truth.
 - Physical-consistency loss: L1 difference between the hazy input and the hazy image reconstructed from the model's output, transmission map, and atmospheric-light estimate.
 - Transmission TV: a low-weight spatial regularizer that discourages noisy pixel-to-pixel changes without forcing a globally uniform transmission map.
+- Sobel-gradient consistency: compares horizontal and vertical image gradients with the clear ground truth, encouraging edge locations and strengths to match the reference. This is being tested as an experimental loss to reduce unsupported outlines; its benefit must be confirmed by validation and held-out testing.
 
-The initial loss weights and training settings in `config.py` are starting values for experimentation, not tuned or validated optimal values.
+The initial loss weights and training settings in `config.py` are starting values for experimentation, not tuned or validated optimal values. The default gradient loss weight is 0.1.
 
 During validation, full-resolution images are processed in overlapping tiles to reduce GPU memory usage. PSNR and SSIM are calculated against the corresponding clear ground-truth images.
+
+### Isolated experiment runs
+
+Use `--experiment-name` to save a new experiment without overwriting existing checkpoints or training history:
+
+```powershell
+python train.py --epochs 50 --batch-size 2 --device cuda --gradient-weight 0.1 --experiment-name experiment_02
+```
+
+This creates `checkpoints/experiment_02/` and `outputs/experiment_02/`. The original Experiment 01 files remain in their existing locations.
+
+Evaluate the new checkpoint with:
+
+```powershell
+python evaluate.py --device cuda --checkpoint checkpoints/experiment_02/best_model.pth --output-dir outputs/experiment_02/test_predictions
+```
+
+Run inference with that checkpoint using:
+
+```powershell
+python inference.py --input dataset/NH-HAZE/02_hazy.png --checkpoint checkpoints/experiment_02/best_model.pth --output outputs/experiment_02/02_dehazed.png --device cuda
+```
 
 Training produces local files:
 
