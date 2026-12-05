@@ -192,6 +192,18 @@ outputs/test_predictions/
 
 Do not tune hyperparameters using the test results. Use validation results for model selection, and reserve the test split for final reporting.
 
+## Intermediate-output diagnostics
+
+To inspect where visual artifacts enter the model, run:
+
+```powershell
+python diagnose.py --input dataset/NH-HAZE/02_hazy.png --checkpoint checkpoints/experiment_02/best_model.pth --output-dir outputs/experiment_02/diagnostics --device cuda
+```
+
+The diagnostic script saves the physical reconstruction, final dehazed output, transmission map, residual-magnitude visualization, raw residual tensor, and estimated RGB atmospheric light. If halo artifacts are already visible in `physical_reconstruction.png`, investigate transmission and atmospheric-light estimation. If the physical reconstruction is comparatively clean but `final_dehazed.png` introduces outlines, investigate the residual refinement branch.
+
+The residual-magnitude image is normalized for visualization only; it is not a calibrated physical measurement.
+
 ## Command-line inference
 
 After training has produced `checkpoints/best_model.pth`, run:
