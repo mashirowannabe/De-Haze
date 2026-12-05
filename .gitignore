@@ -13,19 +13,27 @@ __pycache__/
 venv/
 env/
 
-# Local datasets (do not upload research datasets)
+# Local datasets (download or copy separately; do not commit the image dataset)
 dataset/
 data/
 *.zip
 *.7z
 *.rar
 
-# Model checkpoints and generated weights
-checkpoints/
+# Other model weights
 *.pt
 *.pth
 *.ckpt
 *.onnx
+
+# Checkpoints are ignored by default.
+# The two selected best checkpoints below are explicitly allowed and stored via Git LFS.
+checkpoints/*
+!checkpoints/
+!checkpoints/best_model.pth
+!checkpoints/experiment_02/
+checkpoints/experiment_02/*
+!checkpoints/experiment_02/best_model.pth
 
 # Experiment outputs
 outputs/
