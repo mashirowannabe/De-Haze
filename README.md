@@ -8,7 +8,7 @@ The project explores a U-Net image-restoration backbone with CBAM (Channel Atten
 
 ## Project status
 
-The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scattering parameter estimator, and integrated Dual-Attention U-Net model are implemented. Training, evaluation, and command-line inference are still planned.
+The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scattering physical prior, integrated dehazing model, loss functions, image metrics, tiled validation, and initial training pipeline are implemented. Training experiments and command-line inference still need to be run and validated.
 
 ## Implementation checklist
 
@@ -17,9 +17,10 @@ The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scatteri
 - [x] CBAM channel and spatial attention
 - [x] Atmospheric scattering physical-prior module
 - [x] Integrated dehazing model and residual refinement
-- [ ] Reconstruction and physical-consistency losses
-- [ ] Training and validation pipeline
-- [ ] PSNR and SSIM evaluation
+- [x] Reconstruction and physical-consistency losses
+- [x] Training and validation pipeline
+- [x] PSNR and SSIM evaluation
+- [ ] Train and inspect actual experimental results
 - [ ] Command-line image inference
 
 ## Dataset
@@ -66,14 +67,12 @@ print(hazy_batch.shape, clear_batch.shape)
 
 Training batches contain paired RGB tensors in the range [0, 1]. Validation and test loaders return full-resolution pairs with batch size 1.
 
-## Model components
+## Model architecture
 
 ### U-Net + CBAM
 
 - `models/cbam.py`: Channel Attention, Spatial Attention, and the combined CBAM module.
 - `models/unet.py`: Four-level U-Net with CBAM applied to encoder, bottleneck, and decoder feature maps.
-
-The U-Net exposes `forward_features(x)` to provide its final decoder feature map for the physical-prior module.
 
 ### Atmospheric scattering physical prior
 
@@ -84,32 +83,101 @@ The U-Net exposes `forward_features(x)` to provide its final decoder feature map
 J(x) = (I(x) - A * (1 - t(x))) / max(t(x), t_min)
 ```
 
-The module also implements the forward atmospheric scattering equation for a future physical-consistency loss. These parameters are trainable estimates, not accurate atmospheric measurements before model training and evaluation.
+- The module also implements the forward scattering equation for physical-consistency training.
+- Parameter estimates are trainable predictions, not accurate atmospheric measurements before training.
 
-### Integrated model
+### Integrated dehazing model
 
-- `models/dehazing_model.py`: Combines U-Net feature extraction, CBAM, atmospheric-scattering reconstruction, and a residual refinement head.
-- The refinement head receives U-Net features, the original hazy input, and the initial physical reconstruction. It predicts a residual correction.
-- The model returns a dictionary containing `dehazed_image`, `physical_image`, `residual`, `transmission`, and `atmospheric_light`.
+- `models/dehazing_model.py` combines U-Net feature extraction, CBAM, physical reconstruction, and a residual refinement head.
+- The refinement head receives U-Net features, the original hazy image, and the initial physical reconstruction. It predicts a correction added to the physical estimate.
+- The model returns `dehazed_image`, `physical_image`, `residual`, `transmission`, and `atmospheric_light`.
 
-### Integrated-model smoke test
+## Training
 
-Run from the repository root after pulling the latest changes:
+The initial training pipeline is implemented in `train.py`.
+
+Run from the repository root with the virtual environment active:
 
 ```powershell
-python -c "import torch; from models import DualAttentionUNet; model = DualAttentionUNet(); x = torch.rand(1, 3, 256, 256); result = model(x); print('Dehazed:', result['dehazed_image'].shape); print('Physical:', result['physical_image'].shape); print('Transmission:', result['transmission'].shape); print('Atmospheric light:', result['atmospheric_light'].shape)"
+python train.py
 ```
 
-Expected shapes:
+Optional example with explicit settings:
+
+```powershell
+python train.py --epochs 50 --batch-size 4 --patch-size 256 --device auto
+```
+
+The `auto` device option selects CUDA when available, otherwise CPU. The default `num_workers=0` is chosen to work reliably with Windows.
+
+Training objective:
 
 ```text
-Dehazed:            torch.Size([1, 3, 256, 256])
-Physical:           torch.Size([1, 3, 256, 256])
-Transmission:       torch.Size([1, 1, 256, 256])
-Atmospheric light:  torch.Size([1, 3, 1, 1])
+L_total = L_reconstruction
+        + lambda_physical * L_physical_consistency
+        + lambda_tv * L_transmission_TV
 ```
 
-This smoke test checks tensor dimensions and the forward pass only. It does not measure dehazing quality.
+- Reconstruction loss: L1 difference between the predicted dehazed image and the clear ground truth.
+- Physical-consistency loss: L1 difference between the hazy input and the hazy image reconstructed from the model's output, transmission map, and atmospheric-light estimate.
+- Transmission TV: a low-weight spatial regularizer that discourages noisy pixel-to-pixel changes without forcing a globally uniform transmission map.
+
+The initial loss weights and training settings in `config.py` are starting values for experimentation, not tuned or validated optimal values.
+
+During validation, full-resolution images are processed in overlapping tiles to reduce GPU memory usage. PSNR and SSIM are calculated against the corresponding clear ground-truth images.
+
+Training produces local files:
+
+```text
+checkpoints/
+├── best_model.pth
+└── last_checkpoint.pth
+
+outputs/
+└── training_history.csv
+```
+
+These checkpoints and outputs are excluded from Git by `.gitignore`.
+
+If CUDA runs out of memory, reduce the batch size, for example:
+
+```powershell
+python train.py --batch-size 2
+```
+
+If the dataset, loss, or training process reports an error, stop and inspect it before treating the experiment as successful.
+
+## Evaluation notes
+
+The planned comparison is a U-Net baseline, U-Net + CBAM, and the proposed U-Net + CBAM + atmospheric scattering prior where feasible. Results must be reported from actual experiments; no PSNR, SSIM, or performance improvement is assumed in advance.
+
+Primary metrics:
+- PSNR
+- SSIM
+
+## Repository layout
+
+```text
+De-Haze/
+├── dataset/               # Local dataset; ignored by Git
+├── models/
+│   ├── cbam.py
+│   ├── unet.py
+│   ├── physical_prior.py
+│   └── dehazing_model.py
+├── utils/
+│   ├── dataset_loader.py
+│   ├── losses.py
+│   ├── metrics.py
+│   └── tiling.py
+├── checkpoints/            # Model weights; ignored by Git
+├── outputs/                # Training logs and inference outputs; ignored by Git
+├── train.py
+├── evaluate.py              # planned
+├── inference.py             # planned
+├── config.py
+└── requirements.txt
+```
 
 ## Environment
 
@@ -148,37 +216,6 @@ pip install -r requirements.txt
 ```
 
 For GPU support, install the PyTorch build appropriate for your OS and CUDA version using the [official PyTorch installation selector](https://pytorch.org/get-started/locally/).
-
-## Repository layout
-
-```text
-De-Haze/
-├── dataset/               # Local dataset; ignored by Git
-├── models/
-│   ├── cbam.py
-│   ├── unet.py
-│   ├── physical_prior.py
-│   └── dehazing_model.py
-├── utils/
-│   ├── dataset_loader.py
-│   ├── losses.py           # planned
-│   └── metrics.py          # planned
-├── checkpoints/            # Model weights; ignored by Git
-├── outputs/                # Inference outputs; ignored by Git
-├── train.py                # planned
-├── evaluate.py             # planned
-├── inference.py             # planned
-├── config.py
-└── requirements.txt
-```
-
-## Research and evaluation notes
-
-The planned comparison is a U-Net baseline, U-Net + CBAM, and the proposed U-Net + CBAM + atmospheric scattering prior where feasible. Results will be reported from actual experiments; no PSNR, SSIM, or performance improvement is assumed in advance.
-
-Primary metrics:
-- PSNR
-- SSIM
 
 ## License and citations
 
