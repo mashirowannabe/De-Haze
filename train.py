@@ -15,6 +15,7 @@ from tqdm import tqdm
 
 from config import (
     BATCH_SIZE,
+    BASE_CHANNELS,
     CHECKPOINT_DIR,
     EPOCHS,
     LEARNING_RATE,
@@ -24,6 +25,9 @@ from config import (
     IMAGE_SIZE,
     MIN_TRANSMISSION,
     PHYSICAL_LOSS_WEIGHT,
+    TRANSMISSION_TV_WEIGHT,
+    TILE_SIZE,
+    TILE_OVERLAP,
 )
 from models import DualAttentionUNet
 from utils.dataset_loader import create_dataloaders
@@ -41,10 +45,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--patch-size", type=int, default=IMAGE_SIZE)
     parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE)
     parser.add_argument("--physical-weight", type=float, default=PHYSICAL_LOSS_WEIGHT)
-    parser.add_argument("--tv-weight", type=float, default=0.01)
-    parser.add_argument("--base-channels", type=int, default=32)
-    parser.add_argument("--tile-size", type=int, default=256)
-    parser.add_argument("--tile-overlap", type=int, default=32)
+    parser.add_argument("--tv-weight", type=float, default=TRANSMISSION_TV_WEIGHT)
+    parser.add_argument("--base-channels", type=int, default=BASE_CHANNELS)
+    parser.add_argument("--tile-size", type=int, default=TILE_SIZE)
+    parser.add_argument("--tile-overlap", type=int, default=TILE_OVERLAP)
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument(
         "--device",
@@ -131,6 +135,8 @@ def train() -> None:
         raise ValueError("--learning-rate must be greater than zero.")
     if args.num_workers < 0:
         raise ValueError("--num-workers cannot be negative.")
+    if args.tile_size < 16:
+        raise ValueError("--tile-size must be at least 16.")
     if args.tile_overlap < 0 or args.tile_overlap >= args.tile_size:
         raise ValueError("--tile-overlap must be smaller than --tile-size.")
 
