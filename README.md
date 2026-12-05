@@ -8,11 +8,11 @@ The project explores a U-Net image restoration backbone with CBAM (Channel Atten
 
 ## Project status
 
-This repository currently contains the initial project scaffold. Model implementation, training, evaluation, and inference will be added incrementally and validated as they are developed.
+The repository is being developed incrementally. The paired NH-HAZE loader is implemented; model architecture, training, evaluation, and inference will follow.
 
 ## Planned components
 
-- [ ] NH-HAZE paired-image dataset loader and preprocessing
+- [x] NH-HAZE paired-image dataset loader and preprocessing
 - [ ] U-Net backbone
 - [ ] CBAM attention module
 - [ ] Atmospheric scattering physical prior
@@ -26,22 +26,45 @@ This repository currently contains the initial project scaffold. Model implement
 
 Download NH-HAZE from the [official dataset page](https://data.vision.ee.ethz.ch/cvl/ntire20/nh-haze/).
 
-Extract the dataset locally. Do **not** commit the dataset images to this repository. Place the paired files in the following local structure (the exact loader conventions will be documented when the dataset module is implemented):
+Place the extracted image files in `dataset/NH-HAZE/`. The loader expects paired filenames using this convention:
 
 ```text
-dataset/
-├── train/
-│   ├── hazy/
-│   └── clear/
-├── val/
-│   ├── hazy/
-│   └── clear/
-└── test/
-    ├── hazy/
-    └── clear/
+De-Haze/
+└── dataset/
+    └── NH-HAZE/
+        ├── 01_hazy.png
+        ├── 01_GT.png
+        ├── 02_hazy.png
+        ├── 02_GT.png
+        └── ...
 ```
 
-Keep each original hazy/clear pair together when splitting the dataset. Do not randomly distribute crops from the same original image across training, validation, and test sets.
+The `_hazy.png` file is the input image and the matching `_GT.png` file is its clear ground truth. The loader discovers pairs automatically using the shared image identifier. Keep the original filenames unchanged.
+
+**Do not commit the dataset images to GitHub.** The `dataset/` directory is excluded by `.gitignore`.
+
+The default split uses a fixed random seed. With 55 pairs, the default 0.82/0.09/remainder ratios produce 45 training, 5 validation, and 5 test pairs. Splitting is performed on original image pairs before cropping to prevent patches from the same source image leaking across subsets. This is a prototype split and should be checked against the official benchmark protocol before reporting final research results.
+
+## Dataset loader usage
+
+From the repository root:
+
+```python
+from config import NH_HAZE_DIR
+from utils.dataset_loader import create_dataloaders
+
+train_loader, val_loader, test_loader = create_dataloaders(
+    dataset_dir=NH_HAZE_DIR,
+    batch_size=4,
+    patch_size=256,
+    seed=42,
+)
+
+hazy_batch, clear_batch = next(iter(train_loader))
+print(hazy_batch.shape, clear_batch.shape)
+```
+
+Training batches contain paired RGB tensors in the range [0, 1]. Validation and test loaders return full-resolution pairs with batch size 1.
 
 ## Environment
 
@@ -79,6 +102,8 @@ Then:
 pip install -r requirements.txt
 ```
 
+For GPU support, install the PyTorch build appropriate for your OS and CUDA version using the [official PyTorch installation selector](https://pytorch.org/get-started/locally/).
+
 ## Repository layout
 
 ```text
@@ -98,7 +123,7 @@ De-Haze/
 
 ## Research and evaluation notes
 
-The prototype will compare a U-Net baseline, U-Net + CBAM, and the proposed U-Net + CBAM + atmospheric scattering prior where feasible. Results will be reported from actual experiments; no PSNR, SSIM, or performance improvement is assumed in advance.
+The planned comparison is a U-Net baseline, U-Net + CBAM, and the proposed U-Net + CBAM + atmospheric scattering prior where feasible. Results will be reported from actual experiments; no PSNR, SSIM, or performance improvement is assumed in advance.
 
 Primary metrics:
 - PSNR
