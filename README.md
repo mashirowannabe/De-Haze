@@ -4,23 +4,23 @@ Prototype research project for:
 
 **Pengembangan Model Dual-Attention U-Net Berbasis Atmospheric Scattering Physical Prior untuk Penghilangan Kabut Tidak Merata pada Citra Luar Ruangan**
 
-The project explores a U-Net image restoration backbone with CBAM (Channel Attention + Spatial Attention) and an atmospheric scattering physical prior. The initial benchmark is NH-HAZE.
+The project explores a U-Net image-restoration backbone with CBAM (Channel Attention + Spatial Attention) and an atmospheric scattering physical prior. The initial benchmark is NH-HAZE.
 
 ## Project status
 
-The repository is being developed incrementally. The paired NH-HAZE loader is implemented; model architecture, training, evaluation, and inference will follow.
+The NH-HAZE paired-image loader and the U-Net + CBAM model components are implemented. The physical-prior module, integrated model, training, evaluation, and command-line inference will be added incrementally.
 
-## Planned components
+## Implementation checklist
 
 - [x] NH-HAZE paired-image dataset loader and preprocessing
-- [ ] U-Net backbone
-- [ ] CBAM attention module
+- [x] U-Net backbone
+- [x] CBAM channel and spatial attention
 - [ ] Atmospheric scattering physical prior
 - [ ] Integrated dehazing model
 - [ ] Reconstruction and physical-consistency losses
 - [ ] Training and validation pipeline
 - [ ] PSNR and SSIM evaluation
-- [ ] Image inference and result visualization
+- [ ] Command-line image inference
 
 ## Dataset
 
@@ -43,7 +43,7 @@ The `_hazy.png` file is the input image and the matching `_GT.png` file is its c
 
 **Do not commit the dataset images to GitHub.** The `dataset/` directory is excluded by `.gitignore`.
 
-The default split uses a fixed random seed. With 55 pairs, the default 0.82/0.09/remainder ratios produce 45 training, 5 validation, and 5 test pairs. Splitting is performed on original image pairs before cropping to prevent patches from the same source image leaking across subsets. This is a prototype split and should be checked against the official benchmark protocol before reporting final research results.
+The default split uses a fixed random seed. With 55 pairs, the default ratios produce 45 training, 5 validation, and 5 test pairs. Splitting is performed on original image pairs before cropping to prevent patches from the same source image leaking across subsets. This is a prototype split and should be checked against the official benchmark protocol before reporting final research results.
 
 ## Dataset loader usage
 
@@ -65,6 +65,35 @@ print(hazy_batch.shape, clear_batch.shape)
 ```
 
 Training batches contain paired RGB tensors in the range [0, 1]. Validation and test loaders return full-resolution pairs with batch size 1.
+
+## Model: U-Net + CBAM
+
+The current model implementation is located in:
+
+- `models/cbam.py`: Channel Attention, Spatial Attention, and the combined CBAM module.
+- `models/unet.py`: Four-level U-Net with CBAM applied to encoder, bottleneck, and decoder feature maps.
+
+The U-Net exposes:
+- `forward_features(x)`: final decoder feature map, for reuse by the integrated physical-prior model.
+- `forward(x)`: RGB reconstruction in the [0, 1] range.
+
+### Model smoke test
+
+Run from the repository root after pulling the latest changes:
+
+```powershell
+python -c "import torch; from models import UNetCBAM; model = UNetCBAM(); x = torch.rand(1, 3, 256, 256); y = model(x); print('Input:', x.shape); print('Output:', y.shape); print('Output range:', y.min().item(), y.max().item()); print('Feature map:', model.forward_features(x).shape)"
+```
+
+Expected shapes:
+
+```text
+Input:       torch.Size([1, 3, 256, 256])
+Output:      torch.Size([1, 3, 256, 256])
+Feature map: torch.Size([1, 32, 256, 256])
+```
+
+The exact output values depend on the model's random initial weights. This smoke test verifies tensor dimensions and the forward pass; it does not measure dehazing quality.
 
 ## Environment
 
@@ -109,16 +138,21 @@ For GPU support, install the PyTorch build appropriate for your OS and CUDA vers
 ```text
 De-Haze/
 ├── dataset/               # Local dataset; ignored by Git
-├── models/                # U-Net, CBAM, physical prior, integrated model
-├── utils/                 # Dataset loader, losses, metrics
-├── checkpoints/           # Model weights; ignored by Git
-├── outputs/               # Inference outputs and experiment results
-├── train.py
-├── evaluate.py
-├── inference.py
+├── models/
+│   ├── cbam.py
+│   ├── unet.py
+│   └── dehazing_model.py  # planned
+├── utils/
+│   ├── dataset_loader.py
+│   ├── losses.py           # planned
+│   └── metrics.py          # planned
+├── checkpoints/            # Model weights; ignored by Git
+├── outputs/                # Inference outputs; ignored by Git
+├── train.py                # planned
+├── evaluate.py             # planned
+├── inference.py            # planned
 ├── config.py
-├── requirements.txt
-└── README.md
+└── requirements.txt
 ```
 
 ## Research and evaluation notes
