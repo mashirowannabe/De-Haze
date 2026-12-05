@@ -1,6 +1,7 @@
 """Model components for the Dual-Attention U-Net dehazing project."""
 
 from .cbam import CBAM, ChannelAttention, SpatialAttention
+from .dehazing_model import DualAttentionUNet
 from .physical_prior import (
     AtmosphericScatteringPhysicalPrior,
     atmospheric_scattering_forward,
@@ -16,4 +17,5 @@ __all__ = [
     "AtmosphericScatteringPhysicalPrior",
     "atmospheric_scattering_forward",
     "inverse_atmospheric_scattering",
+    "DualAttentionUNet",
 ]
