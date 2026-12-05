@@ -9,12 +9,7 @@ from models.physical_prior import atmospheric_scattering_forward
 
 
 def transmission_total_variation(transmission: torch.Tensor) -> torch.Tensor:
-    """Compute a simple spatial total-variation penalty for a transmission map.
-
-    This is a weak smoothness regularizer, not an assumption that haze is
-    globally uniform. It discourages abrupt pixel-to-pixel noise while
-    allowing the model to learn spatially varying transmission.
-    """
+    """Penalize noisy pixel-to-pixel changes in a spatial transmission map."""
     if transmission.ndim != 4:
         raise ValueError("transmission must have shape (B, 1, H, W).")
 
@@ -32,17 +27,64 @@ def transmission_total_variation(transmission: torch.Tensor) -> torch.Tensor:
     return vertical + horizontal
 
 
+def sobel_gradient_consistency(
+    prediction: torch.Tensor,
+    target: torch.Tensor,
+) -> torch.Tensor:
+    """Compare Sobel edge gradients of the predicted and target RGB images.
+
+    Matching horizontal and vertical gradients encourages the output to
+    preserve the location and strength of real edges from the ground truth,
+    while discouraging extra bright/dark outlines around thin structures.
+
+    Args:
+        prediction: Predicted RGB image, shape (B, 3, H, W).
+        target: Ground-truth RGB image with the same shape.
+
+    Returns:
+        Mean L1 difference between horizontal and vertical Sobel responses.
+    """
+    if prediction.ndim != 4 or target.ndim != 4:
+        raise ValueError("prediction and target must have shape (B, C, H, W).")
+    if prediction.shape != target.shape:
+        raise ValueError("prediction and target shapes must match.")
+    if prediction.shape[1] != 3:
+        raise ValueError("Sobel gradient consistency expects RGB images.")
+    if min(prediction.shape[-2:]) < 3:
+        raise ValueError("Images must be at least 3x3 for Sobel gradients.")
+
+    sobel_x = prediction.new_tensor(
+        [[-1.0, 0.0, 1.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0]]
+    ).view(1, 1, 3, 3) / 8.0
+    sobel_y = sobel_x.transpose(-1, -2).contiguous()
+
+    channels = prediction.shape[1]
+    sobel_x = sobel_x.repeat(channels, 1, 1, 1)
+    sobel_y = sobel_y.repeat(channels, 1, 1, 1)
+
+    pred_dx = F.conv2d(prediction, sobel_x, padding=1, groups=channels)
+    pred_dy = F.conv2d(prediction, sobel_y, padding=1, groups=channels)
+    target_dx = F.conv2d(target, sobel_x, padding=1, groups=channels)
+    target_dy = F.conv2d(target, sobel_y, padding=1, groups=channels)
+
+    horizontal_loss = F.l1_loss(pred_dx, target_dx)
+    vertical_loss = F.l1_loss(pred_dy, target_dy)
+
+    return 0.5 * (horizontal_loss + vertical_loss)
+
+
 def compute_dehazing_loss(
     outputs: dict[str, torch.Tensor],
     hazy_image: torch.Tensor,
     clear_image: torch.Tensor,
     physical_weight: float = 0.1,
     transmission_tv_weight: float = 0.01,
+    gradient_weight: float = 0.1,
 ) -> dict[str, torch.Tensor]:
-    """Calculate reconstruction, physical-consistency, and TV losses.
+    """Calculate reconstruction, physical, transmission-TV, and edge losses.
 
     Total loss:
-        L = L_rec + lambda_phy * L_phy + lambda_tv * L_tv
+        L = L_rec + lambda_phy * L_phy + lambda_tv * L_tv + lambda_grad * L_grad
 
     L_rec:
         L1 distance between predicted dehazed image and clear ground truth.
@@ -54,6 +96,9 @@ def compute_dehazing_loss(
 
     L_tv:
         Total variation of the predicted transmission map.
+
+    L_grad:
+        Sobel-gradient consistency between predicted and clear RGB images.
     """
     required_keys = (
         "dehazed_image",
@@ -64,7 +109,7 @@ def compute_dehazing_loss(
     if missing:
         raise KeyError(f"Model outputs are missing required keys: {missing}")
 
-    if physical_weight < 0 or transmission_tv_weight < 0:
+    if min(physical_weight, transmission_tv_weight, gradient_weight) < 0:
         raise ValueError("Loss weights must be non-negative.")
 
     prediction = outputs["dehazed_image"]
@@ -89,11 +134,13 @@ def compute_dehazing_loss(
     physical_consistency = F.l1_loss(reconstructed_haze, hazy_image)
 
     transmission_tv = transmission_total_variation(transmission)
+    gradient_consistency = sobel_gradient_consistency(prediction, clear_image)
 
     total = (
         reconstruction
         + physical_weight * physical_consistency
         + transmission_tv_weight * transmission_tv
+        + gradient_weight * gradient_consistency
     )
 
     return {
@@ -101,4 +148,5 @@ def compute_dehazing_loss(
         "reconstruction": reconstruction,
         "physical_consistency": physical_consistency,
         "transmission_tv": transmission_tv,
+        "gradient_consistency": gradient_consistency,
     }
