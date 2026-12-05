@@ -8,7 +8,7 @@ The project explores a U-Net image-restoration backbone with CBAM (Channel Atten
 
 ## Project status
 
-The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scattering physical prior, integrated dehazing model, loss functions, image metrics, tiled validation, and initial training pipeline are implemented. The initial training pipeline and command-line inference are implemented. The initial 50-epoch experiment has been completed. Held-out test-set evaluation should be run before drawing conclusions about dehazing performance.
+The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scattering physical prior, integrated dehazing model, loss functions, image metrics, tiled validation, training, evaluation, inference, and diagnostic tools are implemented. Two initial 50-epoch experiments have been completed. Their held-out test results are documented in the experiment reports; further ablation studies are planned.
 
 ## Implementation checklist
 
@@ -20,7 +20,7 @@ The NH-HAZE paired-image loader, U-Net + CBAM architecture, atmospheric-scatteri
 - [x] Reconstruction and physical-consistency losses
 - [x] Training and validation pipeline
 - [x] PSNR and SSIM evaluation
-- [x] Initial 50-epoch training run completed; test-set evaluation pending
+- [x] Initial 50-epoch Experiment 01 and Experiment 02 completed and evaluated
 - [x] Command-line image inference
 
 ## Dataset
@@ -42,7 +42,7 @@ De-Haze/
 
 The `_hazy.png` file is the input image and the matching `_GT.png` file is its clear ground truth. The loader discovers pairs automatically using the shared image identifier. Keep the original filenames unchanged.
 
-**Do not commit the dataset images to GitHub.** The `dataset/` directory is excluded by `.gitignore`.
+**Do not commit the dataset images to GitHub.** The `dataset/` directory is excluded by `.gitignore`. The dataset must be downloaded or copied separately on each computer.
 
 The default split uses a fixed random seed. With 55 pairs, the default ratios produce 45 training, 5 validation, and 5 test pairs. Splitting is performed on original image pairs before cropping to prevent patches from the same source image leaking across subsets. This is a prototype split and should be checked against the official benchmark protocol before reporting final research results.
 
@@ -66,6 +66,100 @@ print(hazy_batch.shape, clear_batch.shape)
 ```
 
 Training batches contain paired RGB tensors in the range [0, 1]. Validation and test loaders return full-resolution pairs with batch size 1.
+
+## Clone the project on another computer
+
+The repository contains the Python source code. The selected trained checkpoints are stored with Git Large File Storage (Git LFS), while the original NH-HAZE image dataset and generated outputs remain local.
+
+### 1. Install Git LFS before cloning
+
+Install Git LFS for Windows from [git-lfs.com](https://git-lfs.com/). Then open PowerShell and run:
+
+```powershell
+git lfs install
+git lfs version
+```
+
+### 2. Clone the repository
+
+```powershell
+git clone https://github.com/mashirowannabe/De-Haze.git
+cd De-Haze
+```
+
+When Git LFS is installed, the tracked checkpoint files are downloaded during clone. The repository is prepared to track these selected weights:
+
+- `checkpoints/best_model.pth` — Experiment 01
+- `checkpoints/experiment_02/best_model.pth` — Experiment 02
+
+Other checkpoints, such as `last_checkpoint.pth`, remain local and ignored.
+
+### 3. Create the Python environment
+
+The original development computer used Python 3.12.5 and PyTorch 2.11.0 with CUDA 12.8. For the same Windows + NVIDIA setup:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\\Scripts\\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -r requirements.txt
+```
+
+For a computer without a compatible NVIDIA GPU, install the appropriate CPU or GPU PyTorch build using the [official PyTorch installation selector](https://pytorch.org/get-started/locally/) instead of copying the CUDA-specific command above.
+
+Verify the installation:
+
+```powershell
+python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA available:', torch.cuda.is_available()); print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
+```
+
+### 4. Set up the dataset when needed
+
+The dataset is intentionally not included in Git. Download NH-HAZE from the official dataset page and extract the image pairs into:
+
+```text
+dataset/NH-HAZE/
+├── 01_hazy.png
+├── 01_GT.png
+├── 02_hazy.png
+├── 02_GT.png
+└── ...
+```
+
+The checkpoint is sufficient for inference on a new image; the NH-HAZE dataset is required for training, validation, and test evaluation.
+
+### 5. Run inference using a trained checkpoint
+
+With the Experiment 02 checkpoint available from Git LFS:
+
+```powershell
+python inference.py --input path/to/your_hazy_image.jpg --checkpoint checkpoints/experiment_02/best_model.pth --device auto
+```
+
+For the original Experiment 01 model, use:
+
+```powershell
+python inference.py --input path/to/your_hazy_image.jpg --checkpoint checkpoints/best_model.pth --device auto
+```
+
+The source code and checkpoint are the same across computers. Small numerical differences can still occur across different GPU models, drivers, and software builds. To reproduce training or evaluation, also use the same NH-HAZE files, deterministic split seed, and experiment settings.
+
+### 6. Upload the selected checkpoints from the development computer
+
+After pulling the latest repository changes on the computer that already has the trained weights, install Git LFS and run:
+
+```powershell
+git lfs install
+git add .gitattributes .gitignore
+git add checkpoints/best_model.pth checkpoints/experiment_02/best_model.pth
+git lfs ls-files
+git status
+git commit -m "chore: add Experiment 01 and 02 model checkpoints"
+git push origin main
+```
+
+Confirm that `git lfs ls-files` lists both `.pth` files before pushing. If either file is missing, check its local path and Git ignore status before committing.
 
 ## Model architecture
 
@@ -261,11 +355,13 @@ De-Haze/
 │   ├── losses.py
 │   ├── metrics.py
 │   └── tiling.py
-├── checkpoints/            # Model weights; ignored by Git
+├── checkpoints/            # Selected best weights tracked with Git LFS
 ├── outputs/                # Training logs and inference outputs; ignored by Git
 ├── train.py
-├── evaluate.py              # planned
-├── inference.py             # planned
+├── evaluate.py
+├── inference.py
+├── diagnose.py
+├── residual_sweep.py
 ├── config.py
 └── requirements.txt
 ```
@@ -273,9 +369,9 @@ De-Haze/
 ## Environment
 
 Recommended:
-- Python 3.10 or 3.11
-- PyTorch
-- torchvision
+- Python 3.12.5 (development environment)
+- PyTorch 2.11.0
+- torchvision 0.26.0
 - NumPy
 - Pillow
 - Matplotlib
@@ -300,13 +396,13 @@ Linux/macOS:
 source .venv/bin/activate
 ```
 
-Then:
+Install PyTorch separately first, using a build that matches the computer's operating system and CUDA capability. Then install the remaining dependencies:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-For GPU support, install the PyTorch build appropriate for your OS and CUDA version using the [official PyTorch installation selector](https://pytorch.org/get-started/locally/).
+See the clone instructions above for the exact CUDA 12.8 command used on the original development computer.
 
 ## License and citations
 
